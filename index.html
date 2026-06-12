@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Batch Image Resizer & Watermarker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: { gray: { 900: '#111827', 800: '#1f2937', 700: '#374151' } }
+                }
+            }
+        }
+    </script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        /* Custom scrollbar for dark mode */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1f2937; }
+        ::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+        .crop-container:hover .move-overlay { opacity: 1; }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen font-sans antialiased">
+
+    <header class="border-b border-gray-800 bg-gray-900/50 backdrop-blur sticky top-0 z-50 px-6 py-4 flex justify-between items-center">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-600 p-2 rounded-lg text-white">
+                <i data-lucide="layers" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight">ImageCraft Studio</h1>
+                <p class="text-xs text-gray-400">Local, secure batch processing</p>
+            </div>
+        </div>
+        <button id="clearAllBtn" class="flex items-center gap-2 bg-gray-800 hover:bg-red-900/30 text-gray-300 hover:text-red-400 border border-gray-700 px-4 py-2 rounded-lg transition text-sm font-medium">
+            <i data-lucide="trash-2" class="w-4 h-4"></i> Clear Workspace
+        </button>
+    </header>
+
+    <main class="max-w-[1600px] mx-auto p-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
+        
+        <section class="lg:col-span-1 space-y-6">
+            
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-5 space-y-4">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-2">
+                    <i data-lucide="upload-cloud" class="w-4 h-4 text-blue-400"></i> Media Uploads
+                </h2>
+                
+                <div class="space-y-2">
+                    <label class="text-xs text-gray-400 font-medium">Source Images (JPG, PNG, WEBP)</label>
+                    <div id="imageDropzone" class="border-2 border-dashed border-gray-600 hover:border-blue-500 rounded-lg p-4 text-center cursor-pointer bg-gray-900/50 transition">
+                        <input type="file" id="imageInput" multiple accept="image/*" class="hidden">
+                        <i data-lucide="image" class="w-8 h-8 mx-auto mb-2 text-gray-500"></i>
+                        <span class="text-xs block font-medium text-gray-300">Drag & drop or Click to browse</span>
+                        <span id="imageCount" class="text-[10px] text-blue-400 block mt-1 hidden"></span>
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="text-xs text-gray-400 font-medium">Watermark (PNG Transparent preferred)</label>
+                    <div id="watermarkDropzone" class="border-2 border-dashed border-gray-600 hover:border-blue-500 rounded-lg p-3 text-center cursor-pointer bg-gray-900/50 transition relative">
+                        <input type="file" id="watermarkInput" accept="image/*" class="hidden">
+                        <div id="wmPrompt">
+                            <i data-lucide="file-badge" class="w-6 h-6 mx-auto mb-1 text-gray-500"></i>
+                            <span class="text-xs block font-medium text-gray-300">Upload Watermark</span>
+                        </div>
+                        <div id="wmPreviewContainer" class="hidden flex items-center justify-between bg-gray-800 p-2 rounded border border-gray-700">
+                            <img id="wmMiniPreview" class="h-8 max-w-[80px] object-contain bg-gray-950 rounded p-0.5">
+                            <button id="removeWmBtn" class="text-gray-400 hover:text-red-400 p-1"><i data-lucide="x" class="w-4 h-4"></i></button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-5 space-y-4">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-2">
+                    <i data-lucide="sliders" class="w-4 h-4 text-blue-400"></i> Watermark Settings
+                </h2>
+                
+                <div class="space-y-2">
+                    <label class="text-xs text-gray-400 font-medium">Placement Anchor</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button data-pos="top-left" class="wm-pos-btn bg-gray-900 border border-gray-700 py-2 rounded text-xs hover:border-blue-500 transition">Top Left</button>
+                        <button data-pos="top-right" class="wm-pos-btn bg-gray-900 border border-gray-700 py-2 rounded text-xs hover:border-blue-500 transition">Top Right</button>
+                        <button data-pos="bottom-left" class="wm-pos-btn bg-gray-900 border border-gray-700 py-2 rounded text-xs hover:border-blue-500 transition">Bottom Left</button>
+                        <button data-pos="bottom-right" class="wm-pos-btn bg-gray-900 border border-gray-700 py-2 rounded text-xs hover:border-blue-500 border-blue-500 text-blue-400 transition">Bottom Right</button>
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <div class="flex justify-between text-xs text-gray-400">
+                        <label>Scale Bounds</label>
+                        <span id="wmSizeVal">15%</span>
+                    </div>
+                    <input type="range" id="wmSizeSlider" min="5" max="50" value="15" class="w-full h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                </div>
+
+                <div class="space-y-2">
+                    <div class="flex justify-between text-xs text-gray-400">
+                        <label>Edge Margin</label>
+                        <span id="wmMarginVal">20px</span>
+                    </div>
+                    <input type="range" id="wmMarginSlider" min="5" max="50" value="20" class="w-full h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                </div>
+            </div>
+
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-5 space-y-4">
+                <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-400 flex items-center gap-2">
+                    <i data-lucide="download" class="w-4 h-4 text-blue-400"></i> Export Settings
+                </h2>
+
+                <div class="space-y-2">
+                    <label class="text-xs text-gray-400 font-medium">Export Format</label>
+                    <select id="exportFormat" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+                        <option value="image/jpeg">JPEG (Lossy)</option>
+                        <option value="image/png">PNG (Lossless)</option>
+                        <option value="image/webkit">WEBP (Modern Compressed)</option>
+                    </select>
+                </div>
+
+                <div id="qualityGroup" class="space-y-2">
+                    <div class="flex justify-between text-xs text-gray-400">
+                        <label>JPEG Quality</label>
+                        <span id="qualityVal">95%</span>
+                    </div>
+                    <input type="range" id="exportQuality" min="80" max="100" value="95" class="w-full h-1.5 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                </div>
+
+                <button id="batchDownloadBtn" disabled class="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed text-white font-medium py-2.5 px-4 rounded-lg transition flex items-center justify-center gap-2 text-sm shadow-lg shadow-blue-950/20">
+                    <i data-lucide="download-cloud" class="w-4 h-4"></i> Download All as ZIP
+                </button>
+            </div>
+        </section>
+
+        <section class="lg:col-span-3 space-y-6">
+            <div id="emptyState" class="bg-gray-800/40 border border-gray-800 rounded-2xl p-12 text-center max-w-xl mx-auto my-12 space-y-4">
+                <div class="bg-gray-800 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto border border-gray-700 text-blue-400 shadow-xl">
+                    <i data-lucide="images" class="w-8 h-8"></i>
+                </div>
+                <h3 class="text-lg font-semibold">Your workspace is empty</h3>
+                <p class="text-sm text-gray-400 max-w-sm mx-auto">Upload batch media elements assets on the left side panel to generate real-time multi-aspect ratio assets frames instantly.</p>
+            </div>
+
+            <div id="workspace" class="hidden space-y-12">
+                </div>
+        </section>
+    </main>
+
+    <script>
+        // --- State Management ---
+        let uploadedImages = []; // Array of object states: { id, file, imgElement, aspectData: { '4:5': {}, '9:16': {}, '16:9': {} } }
+        let watermarkImg = null;
+        let watermarkPos = 'bottom-right';
+        let watermarkScale = 0.15;
+        let watermarkMargin = 20;
+
+        const TARGET_SIZES = [
+            { id: '4_5', label: '1080 × 1350 (4:5)', w: 1080, h: 1350, ratio: 4/5, displayWidth: 200 },
+            { id: '9_16', label: '1080 × 1920 (9:16)', w: 1080, h: 1920, ratio: 9/16, displayWidth: 180 },
+            { id: '16_9', label: '1920 × 1080 (16:9)', w: 1920, h: 1080, ratio: 16/9, displayWidth: 320 }
+        ];
+
+        // --- Core Application Entry Point Configuration ---
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            setupEventListeners();
+        });
+
+        function setupEventListeners() {
+            // Document references mapping
+            const imgInput = document.getElementById('imageInput');
+            const imgDropzone = document.getElementById('imageDropzone');
+            const wmInput = document.getElementById('watermarkInput');
+            const wmDropzone = document.getElementById('watermarkDropzone');
+            const wmSlider = document.getElementById('wmSizeSlider');
+            const wmMarginSlider = document.getElementById('wmMarginSlider');
+            const expFormat = document.getElementById('exportFormat');
+            const expQuality = document.getElementById('exportQuality');
+            const clearBtn = document.getElementById('clearAllBtn');
+            const batchBtn = document.getElementById('batchDownloadBtn');
+
+            // File pick handlers
+            imgDropzone.addEventListener('click', () => imgInput.click());
+            wmDropzone.addEventListener('click', (e) => { if(!e.target.closest('#removeWmBtn')) wmInput.click(); });
+
+            imgInput.addEventListener('change', (e) => handleImagesUpload(e.target.files));
+            wmInput.addEventListener('change', (e) => handleWatermarkUpload(e.target.files[0]));
+
+            // Drag over utilities
+            ['dragenter', 'dragover'].forEach(name => {
+                imgDropzone.addEventListener(name, (e) => { e.preventDefault(); imgDropzone.classList.add('border-blue-500'); });
+                wmDropzone.addEventListener(name, (e) => { e.preventDefault(); wmDropzone.classList.add('border-blue-500'); });
+            });
+            ['dragleave', 'drop'].forEach(name => {
+                imgDropzone.addEventListener(name, (e) => { e.preventDefault(); imgDropzone.classList.remove('border-blue-500'); });
+                wmDropzone.addEventListener(name, (e) => { e.preventDefault(); wmDropzone.classList.remove('border-blue-500'); });
+            });
+
+            imgDropzone.addEventListener('drop', (e) => handleImagesUpload(e.dataTransfer.files));
+            wmDropzone.addEventListener('drop', (e) => handleWatermarkUpload(e.dataTransfer.files[0]));
+
+            // Live Updates Binding Sliders
+            wmSlider.addEventListener('input', (e) => {
+                watermarkScale = parseInt(e.target.value) / 100;
+                document.getElementById('wmSizeVal').innerText = e.target.value + '%';
+                renderAllPreviews();
+            });
+            wmMarginSlider.addEventListener('input', (e) => {
+                watermarkMargin = parseInt(e.target.value);
+                document.getElementById('wmMarginVal').innerText = e.target.value + 'px';
+                renderAllPreviews();
+            });
+            expFormat.addEventListener('change', (e) => {
+                document.getElementById('qualityGroup').style.display = e.target.value === 'image/jpeg' ? 'block' : 'none';
+                renderAllPreviews();
+            });
+            expQuality.addEventListener('input', (e) => {
+                document.getElementById('qualityVal').innerText = e.target.value + '%';
+                renderAllPreviews();
+            });
+
+            // Anchor Selection Buttons
+            document.querySelectorAll('.wm-pos-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    document.querySelectorAll('.wm-pos-btn').forEach(b => b.classList.remove('border-blue-500', 'text-blue-400'));
+                    e.target.classList.add('border-blue-500', 'text-blue-400');
+                    watermarkPos = e.target.getAttribute('data-pos');
+                    renderAllPreviews();
+                });
+            });
+
+            document.getElementById('removeWmBtn').addEventListener('click', (e) => {
+                e.stopPropagation();
+                watermarkImg = null;
+                wmInput.value = '';
+                document.getElementById('wmPrompt').style.display = 'block';
+                document.getElementById('wmPreviewContainer').style.display = 'none';
+                renderAllPreviews();
+            });
+
+            clearBtn.addEventListener('click', resetWorkspace);
+            batchBtn.addEventListener('click', downloadAllAsZip);
+        }
+
+        // --- Media Input Parsers ---
+        function handleImagesUpload(files) {
+            if (!files.length) return;
+            let loadedCount = 0;
+            const targetLoadLength = files.length;
+
+            for(let i=0; i < targetLoadLength; i++) {
+                const file = files[i];
+                if (!file.type.startsWith('image/')) continue;
+
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const imgId = 'img_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+                        
+                        // Populate custom transform context states across target dimension boundaries mapping
+                        const assetObj = {
+                            id: imgId,
+                            file: file,
+                            imgElement: img,
+                            aspectData: {}
+                        };
+
+                        TARGET_SIZES.forEach(sz => {
+                            // Calculate default standard sizing covering system constraints automatically
+                            const targetRatio = sz.w / sz.h;
+                            const nativeRatio = img.width / img.height;
+                            let defaultZoom = 1;
+                            
+                            if (nativeRatio > targetRatio) {
+                                defaultZoom = sz.h / img.height;
+                            } else {
+                                defaultZoom = sz.w / img.width;
+                            }
+
+                            assetObj.aspectData[sz.id] = {
+                                zoom: defaultZoom,
+                                baseZoom: defaultZoom,
+                                xOffset: 0,
+                                yOffset: 0
+                            };
+                        });
+
+                        uploadedImages.push(assetObj);
+                        loadedCount++;
+                        
+                        if (loadedCount === targetLoadLength || i === targetLoadLength - 1) {
+                            updateWorkspaceUI();
+                        }
+                    };
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function handleWatermarkUpload(file) {
+            if(!file || !file.type.startsWith('image/')) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    watermarkImg = img;
+                    document.getElementById('wmPrompt').style.display = 'none';
+                    document.getElementById('wmPreviewContainer').style.display = 'flex';
+                    document.getElementById('wmMiniPreview').src = e.target.result;
+                    renderAllPreviews();
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // --- Workspace View Assembler Engine ---
+        function updateWorkspaceUI() {
+            const emptyState = document.getElementById('emptyState');
+            const workspace = document.getElementById('workspace');
+            const batchBtn = document.getElementById('batchDownloadBtn');
+            const imgCountLabel = document.getElementById('imageCount');
+
+            if(uploadedImages.length === 0) {
+                emptyState.style.display = 'block';
+                workspace.style.display = 'none';
+                batchBtn.disabled = true;
+                imgCountLabel.style.display = 'none';
+                return;
+            }
+
+            emptyState.style.display = 'none';
+            workspace.style.display = 'block';
+            batchBtn.disabled = false;
+            imgCountLabel.style.display = 'block';
+            imgCountLabel.innerText = `${uploadedImages.length} image(s) uploaded`;
+
+            // Render Layout Shell structural elements
+            workspace.innerHTML = '';
+            uploadedImages.forEach(asset => {
+                const row = document.createElement('div');
+                row.className = "bg-gray-800/60 border border-gray-700/70 p-6 rounded-2xl space-y-4";
+                
+                const titleBlock = document.createElement('div');
+                titleBlock.className = "flex justify-between items-center border-b border-gray-700 pb-3";
+                titleBlock.innerHTML = `
+                    <div>
+                        <h3 class="font-semibold text-sm text-gray-200 truncate max-w-md">${asset.file.name}</h3>
+                        <p class="text-xs text-gray-400">Native Resolution: ${asset.imgElement.width} × ${asset.imgElement.height} px</p>
+                    </div>
+                    <button class="text-gray-400 hover:text-red-400 p-1.5 hover:bg-gray-700/50 rounded-lg transition" onclick="removeSingleAsset('${asset.id}')">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                `;
+                row.appendChild(titleBlock);
+
+                const grid = document.createElement('div');
+                grid.className = "flex flex-wrap items-end gap-8 justify-start pt-2";
+
+                // Generate specific card frame windows
+                TARGET_SIZES.forEach(sz => {
+                    const card = document.createElement('div');
+                    card.className = "space-y-2 flex flex-col";
+                    
+                    // Native proportional layout container scale bounding box context matching
+                    const containerWidth = sz.displayWidth;
+                    const containerHeight = containerWidth / sz.ratio;
+
+                    card.innerHTML = `
+                        <div class="flex justify-between items-center text-xs text-gray-400 max-w-[${containerWidth}px]">
+                            <span class="font-medium">${sz.label.split(' ')[0]}</span>
+                            <span class="text-[10px] text-gray-500">${sz.label.split(' ')[2]}</span>
+                        </div>
+                    `;
+
+                    // Main Interactivity Target Outer Viewport Box
+                    const cropBox = document.createElement('div');
+                    cropBox.className = `crop-container relative rounded-lg overflow-hidden bg-gray-950 border border-gray-700 shadow-inner select-none cursor-grab active:cursor-grabbing`;
+                    cropBox.style.width = `${containerWidth}px`;
+                    cropBox.style.height = `${containerHeight}px`;
+
+                    // Target Rendering Preview Canvas Dynamic Node Reference
+                    const canvas = document.createElement('canvas');
+                    canvas.id = `canvas_${asset.id}_${sz.id}`;
+                    canvas.width = sz.w;
+                    canvas.height = sz.h;
+                    canvas.style.width = "100%";
+                    canvas.style.height = "100%";
+                    cropBox.appendChild(canvas);
+
+                    // Hover interactive context guidelines overlays layout injection
+                    const overlay = document.createElement('div');
+                    overlay.className = "move-overlay absolute inset-0 bg-blue-500/10 opacity-0 pointer-events-none transition-opacity flex flex-col justify-between p-2 border border-blue-500/40 rounded-lg";
+                    overlay.innerHTML = `
+                        <div class="flex justify-between"><div class="w-2 h-2 border-t border-l border-blue-400"></div><div class="w-2 h-2 border-t border-r border-blue-400"></div></div>
+                        <div class="text-[10px] text-blue-400 text-center font-medium bg-gray-900/90 py-0.5 px-2 rounded backdrop-blur self-center flex items-center gap-1"><i data-lucide="move" class="w-3 h-3"></i> Drag / Scroll Zoom</div>
+                        <div class="flex justify-between"><div class="w-2 h-2 border-b border-l border-blue-400"></div><div class="w-2 h-2 border-b border-r border-blue-400"></div></div>
+                    `;
+                    cropBox.appendChild(overlay);
+
+                    // Discrete Single Render Download Actions Button Hook injection markup
+                    const downloadSingleBtn = document.createElement('button');
+                    downloadSingleBtn.className = "mt-2 bg-gray-700/60 hover:bg-gray-700 text-gray-200 border border-gray-600/50 hover:border-gray-500 py-1 px-3 rounded text-xs transition flex items-center justify-center gap-1.5 w-full";
+                    downloadSingleBtn.innerHTML = `<i data-lucide="download" class="w-3.5 h-3.5"></i> Export Size`;
+                    downloadSingleBtn.onclick = () => downloadSingleCanvas(asset, sz);
+
+                    card.appendChild(cropBox);
+                    card.appendChild(downloadSingleBtn);
+                    grid.appendChild(card);
+
+                    // Register Position & Crop Drag Event Interaction Handlers mechanics
+                    initCroppingInteractions(cropBox, asset, sz);
+                });
+
+                row.appendChild(grid);
+                workspace.appendChild(row);
+            });
+
+            lucide.createIcons();
+            renderAllPreviews();
+        }
+
+        // --- Complex Crop/Pan Interaction Core Implementation Logic ---
+        function initCroppingInteractions(el, asset, sizeConf) {
+            let isDragging = false;
+            let startX, startY;
+            const data = asset.aspectData[sizeConf.id];
+
+            // Scale calculations helper logic tracking frame boundary properties natively
+            const displayScale = sizeConf.displayWidth / sizeConf.w;
+
+            el.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                startX = e.clientX;
+                startY = e.clientY;
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!isDragging) return;
+                const dx = e.clientX - startX;
+                const dy = e.clientY - startY;
+                startX = e.clientX;
+                startY = e.clientY;
+
+                // Scale canvas motion vectors dynamically back against standard aspect bounds
+                data.xOffset += dx / displayScale;
+                data.yOffset += dy / displayScale;
+
+                clampPositions(asset, sizeConf);
+                renderCanvasPreview(asset, sizeConf);
+            });
+
+            window.addEventListener('mouseup', () => { isDragging = false; });
+
+            // Scroll zoom configuration layer handling
+            el.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const zoomFactor = e.deltaY < 0 ? 1.05 : 0.95;
+                const nextZoom = data.zoom * zoomFactor;
+
+                // Restrict zoom limits sensibly beyond system thresholds boundary configurations
+                if (nextZoom >= data.baseZoom && nextZoom <= data.baseZoom * 8) {
+                    data.zoom = nextZoom;
+                    clampPositions(asset, sizeConf);
+                    renderCanvasPreview(asset, sizeConf);
+                }
+            }, { passive: false });
+
+            // Mobile Gesture Fallbacks Basic Handling
+            let touchStartDist = 0;
+            el.addEventListener('touchstart', (e) => {
+                if(e.touches.length === 1) {
+                    isDragging = true;
+                    startX = e.touches[0].clientX;
+                    startY = e.touches[0].clientY;
+                } else if (e.touches.length === 2) {
+                    touchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                }
+            });
+
+            el.addEventListener('touchmove', (e) => {
+                if(isDragging && e.touches.length === 1) {
+                    const dx = e.touches[0].clientX - startX;
+                    const dy = e.touches[0].clientY - startY;
+                    startX = e.touches[0].clientX;
+                    startY = e.touches[0].clientY;
+                    data.xOffset += dx / displayScale;
+                    data.yOffset += dy / displayScale;
+                    clampPositions(asset, sizeConf);
+                    renderCanvasPreview(asset, sizeConf);
+                } else if (e.touches.length === 2) {
+                    const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                    const zoomFactor = dist / touchStartDist;
+                    touchStartDist = dist;
+                    const nextZoom = data.zoom * (zoomFactor > 1 ? 1.02 : 0.98);
+                    if (nextZoom >= data.baseZoom && nextZoom <= data.baseZoom * 8) {
+                        data.zoom = nextZoom;
+                        clampPositions(asset, sizeConf);
+                        renderCanvasPreview(asset, sizeConf);
+                    }
+                }
+            });
+            el.addEventListener('touchend', () => { isDragging = false; });
+        }
+
+        // Hard boundary calculation engine: prevent image from sliding off canvas borders
+        function clampPositions(asset, sizeConf) {
+            const data = asset.aspectData[sizeConf.id];
+            const sw = asset.imgElement.width * data.zoom;
+            const sh = asset.imgElement.height * data.zoom;
+
+            // Compute margins limits thresholds matching target windows boundaries explicitly
+            const maxOffsetX = Math.max(0, (sw - sizeConf.w) / 2);
+            const maxOffsetY = Math.max(0, (sh - sizeConf.h) / 2);
+
+            if (data.xOffset > maxOffsetX) data.xOffset = maxOffsetX;
+            if (data.xOffset < -maxOffsetX) data.xOffset = -maxOffsetX;
+            if (data.yOffset > maxOffsetY) data.yOffset = maxOffsetY;
+            if (data.yOffset < -maxOffsetY) data.yOffset = -maxOffsetY;
+        }
+
+        // --- Low-Level Canvas Graphics Rendering Loop Architecture ---
+        function renderCanvasPreview(asset, sizeConf) {
+            const canvas = document.getElementById(`canvas_${asset.id}_${sizeConf.id}`);
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const data = asset.aspectData[sizeConf.id];
+
+            ctx.clearRect(0, 0, sizeConf.w, sizeConf.h);
+
+            // Compute baseline transformation values
+            const sw = asset.imgElement.width * data.zoom;
+            const sh = asset.imgElement.height * data.zoom;
+            const dx = (sizeConf.w - sw) / 2 + data.xOffset;
+            const dy = (sizeConf.h - sh) / 2 + data.yOffset;
+
+            // Draw primary user image asset matching canvas transformations matrices
+            ctx.drawImage(asset.imgElement, dx, dy, sw, sh);
+
+            // Layer the active watermark layout data matrix if fully populated explicitly
+            if (watermarkImg) {
+                // Compute adaptive scaling relative to target frame size
+                const wmTargetWidth = sizeConf.w * watermarkScale;
+                const scaleRatio = wmTargetWidth / watermarkImg.width;
+                const wmTargetHeight = watermarkImg.height * scaleRatio;
+
+                let wx = watermarkMargin;
+                let wy = watermarkMargin;
+
+                // Layout spatial selection matrix
+                switch (watermarkPos) {
+                    case 'top-left':
+                        wx = watermarkMargin;
+                        wy = watermarkMargin;
+                        break;
+                    case 'top-right':
+                        wx = sizeConf.w - wmTargetWidth - watermarkMargin;
+                        wy = watermarkMargin;
+                        break;
+                    case 'bottom-left':
+                        wx = watermarkMargin;
+                        wy = sizeConf.h - wmTargetHeight - watermarkMargin;
+                        break;
+                    case 'bottom-right':
+                        wx = sizeConf.w - wmTargetWidth - watermarkMargin;
+                        wy = sizeConf.h - wmTargetHeight - watermarkMargin;
+                        break;
+                }
+
+                ctx.drawImage(watermarkImg, wx, wy, wmTargetWidth, wmTargetHeight);
+            }
+        }
+
+        function renderAllPreviews() {
+            uploadedImages.forEach(asset => {
+                TARGET_SIZES.forEach(sz => {
+                    renderCanvasPreview(asset, sz);
+                });
+            });
+        }
+
+        // --- Downstream Export Pipelines Engine ---
+        function getExportConfiguration() {
+            const format = document.getElementById('exportFormat').value;
+            const quality = parseInt(document.getElementById('exportQuality').value) / 100;
+            const extension = format === 'image/png' ? '.png' : (format === 'image/webkit' ? '.webp' : '.jpg');
+            return { format, quality, extension };
+        }
+
+        function downloadSingleCanvas(asset, sizeConf) {
+            const canvas = document.getElementById(`canvas_${asset.id}_${sizeConf.id}`);
+            const config = getExportConfiguration();
+            
+            const baseName = asset.file.name.substring(0, asset.file.name.lastIndexOf('.')) || asset.file.name;
+            const outputFilename = `${baseName}_${sizeConf.w}x${sizeConf.h}${config.extension}`;
+
+            const dataUrl = canvas.toDataURL(config.format, config.quality);
+            const link = document.createElement('a');
+            link.download = outputFilename;
+            link.href = dataUrl;
+            link.click();
+        }
+
+        async function downloadAllAsZip() {
+            const batchBtn = document.getElementById('batchDownloadBtn');
+            const originalHTML = batchBtn.innerHTML;
+            
+            // Set Loading UI Indicator
+            batchBtn.disabled = true;
+            batchBtn.innerHTML = `<span class="animate-spin inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full mr-2"></span> Packaging Archives...`;
+
+            try {
+                const zip = new JSZip();
+                const config = getExportConfiguration();
+
+                for (const asset of uploadedImages) {
+                    const baseName = asset.file.name.substring(0, asset.file.name.lastIndexOf('.')) || asset.file.name;
+                    
+                    for (const sz of TARGET_SIZES) {
+                        const canvas = document.getElementById(`canvas_${asset.id}_${sz.id}`);
+                        if (!canvas) continue;
+
+                        // Canvas Blob extraction Promise engine
+                        const blob = await new Promise(resolve => canvas.toBlob(resolve, config.format, config.quality));
+                        const outputFilename = `${baseName}_${sz.w}x${sz.h}${config.extension}`;
+                        zip.file(outputFilename, blob);
+                    }
+                }
+
+                const content = await zip.generateAsync({ type: "blob" });
+                const link = document.createElement('a');
+                link.download = `crafted_images_archive_${Date.now()}.zip`;
+                link.href = URL.createObjectURL(content);
+                link.click();
+            } catch (err) {
+                console.error("Critical compression failure running packaging routines: ", err);
+                alert("Failed packaging zip archive data asset streams natively.");
+            } finally {
+                batchBtn.disabled = false;
+                batchBtn.innerHTML = originalHTML;
+            }
+        }
+
+        // --- Reset Operations ---
+        function removeSingleAsset(id) {
+            uploadedImages = uploadedImages.filter(item => item.id !== id);
+            updateWorkspaceUI();
+        }
+
+        function resetWorkspace() {
+            uploadedImages = [];
+            watermarkImg = null;
+            document.getElementById('imageInput').value = '';
+            document.getElementById('watermarkInput').value = '';
+            document.getElementById('wmPrompt').style.display = 'block';
+            document.getElementById('wmPreviewContainer').style.display = 'none';
+            updateWorkspaceUI();
+        }
+    </script>
+</body>
+</html>
